@@ -8,13 +8,10 @@ library(vegan)
 library(ggpubr) 
 library(Hmisc)
 library(patchwork)
-
 setwd("/home/dongbiao/GCN/results")
-
 fold <- c("fold_1", "fold_2", "fold_3", "fold_4", "fold_5")
-
 ## synthetic data
-metadata <- read.delim("../data/synthetic_data/metadata.txt", check.names = FALSE, stringsAsFactors = FALSE)
+metadata <- read.delim("/home/dongbiao/software/Phylo-Spec/data/Synthetic_Dataset_1/metadata.txt", check.names = FALSE, stringsAsFactors = FALSE)
 rownames(metadata) <- metadata$sample_id
 # metadata$group <- as.factor(metadata$group) 
 metadata[metadata$group == 0, "group"] <- c("Group S1 + S3")
@@ -23,7 +20,7 @@ n <- 1
 p <- list()
 groups <- c("Bray_Curtis", "Weighted_Unifrac")
 for (method in c("bray_curtis", "weighted_unifrac")){
-  dist <- read_qza(paste0("../data/synthetic_data/beta/", method, "_distance_matrix.qza"))$data
+  dist <- read_qza(paste0("/home/dongbiao/software/Phylo-Spec/data/Synthetic_Dataset_1/beta/", method, "_distance_matrix.qza"))$data
   dist <- as.dist(dist)
   adonis_result <- adonis2(dist ~ group, data = metadata, permutations = 999)
   R2_val <- round(adonis_result$R2[1], 3)
@@ -108,11 +105,12 @@ p <- plot_grid(combined, p, align="hv", labels = c("a", "b"),
                nrow = 2, ncol=1, plot=FALSE, axis="lb")
 ggsave(p, filename = "synthetic_results.pdf",width = 6, height = 7, useDingbats=FALSE)
 
+
 ## IBD 16S
 my_comparisons <- list( c("PhyloGCNE", "Phylo_Spec"), 
                         c("PhyloGCNE", "DeepPhylo"), 
                         c("PhyloGCNE", "RF"))
-metadata <- read.csv("../data/IBD_16S/metadata.tsv", 
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_16S_IBD//metadata.tsv", 
                      sep = "\t", row.names = 1)
 ### RF
 df <- read.csv("../data/IBD_16S/results/RF_results.csv")
@@ -146,18 +144,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p1 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE, 
@@ -170,7 +168,7 @@ p1 <- ggplot(plot_df, aes(x = variable, y = value)) +
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 
 ## CRC 16S
-metadata <- read.csv("../data/CRC_16S/metadata.tsv", 
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_16S_CRC/metadata.tsv", 
                      sep = "\t", row.names = 1)
 ### RF
 df <- read.csv("../data/CRC_16S/results/RF_results.csv")
@@ -204,18 +202,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p2 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -228,7 +226,7 @@ p2 <- ggplot(plot_df, aes(x = variable, y = value)) +
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 
 ### Dietary fiber 16S
-metadata <- read.csv("../data/dietary_fiber/metadata.tsv", sep = "\t", row.names = 1)
+metadata <- read.csv("/home/dongbiao/GCN/data/dietary_fiber/metadata.tsv", sep = "\t", row.names = 1)
 ### RF
 df <- read.csv("../data/dietary_fiber/results/RF_results.csv")
 df[, "label"] <- metadata[df[, 1], "group"]
@@ -261,18 +259,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p3 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -319,18 +317,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p4 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -342,7 +340,7 @@ p4 <- ggplot(plot_df, aes(x = variable, y = value)) +
   theme(axis.text = element_text(size = 12),
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 
-## Gastritis 16S
+## Gastritis 16S (GC_16S)
 metadata <- read.csv("../data/Gastritis_16S/metadata.tsv", 
                      sep = "\t", row.names = 1)
 ### RF
@@ -377,18 +375,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p5 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -401,7 +399,7 @@ p5 <- ggplot(plot_df, aes(x = variable, y = value)) +
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 
 ### CRC WGS
-metadata <- read.csv("../data/CRC_WGS/metadata.tsv", 
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_WGS_CRC/metadata.tsv", 
                      sep = "\t", row.names = 1)
 ### RF
 df <- read.csv("../data/CRC_WGS/results/RF_results.csv")
@@ -435,18 +433,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p6 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -459,8 +457,8 @@ p6 <- ggplot(plot_df, aes(x = variable, y = value)) +
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 
 ## T2D WGS
-metadata <- read.csv("../data/T2D_WGS/metadata.tsv", sep = "\t", row.names = 1)
-
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_WGS_T2D/metadata.tsv", 
+                     sep = "\t", row.names = 1)
 ### RF
 df <- read.csv("../data/T2D_WGS/results/RF_results.csv")
 df[, "label"] <- metadata[df[, 1], "group"]
@@ -493,18 +491,18 @@ for (i in c(1:5)){
   roc_result <- roc(df$True_Label, df$Prob_Class_1)
   GCN <- c(GCN, auc(roc_result))
 }
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
 
 p7 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -517,7 +515,7 @@ p7 <- ggplot(plot_df, aes(x = variable, y = value)) +
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 
 ## Multi-classification
-metadata <- read.csv("../data/Multi_classification/metadata.tsv", 
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_Multi-classification/metadata.tsv", 
                      sep = "\t", row.names = 1)
 metadata_unique <- metadata[!duplicated(metadata$disease), ]
 ### RF
@@ -538,54 +536,56 @@ for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
 ### DeepPhylo
 DeepPhylo <- c()
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
-for (i in c(1:5)){
-  df <- read.csv(paste0("../data/Multi_classification/results/predictions_deepphylo_", i, ".csv"))
-  colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS")
-  df <- df %>% melt(id.vars = c("sample_id")) %>% filter(variable == j)
-  df[, "label"] <- 0
-  df[metadata[df[, "sample_id"], "disease"] == j, "label"] <- 1
-  roc_result <- roc(df$label, df$value)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
+  for (i in c(1:5)){
+    df <- read.csv(paste0("../data/Multi_classification/results/predictions_deepphylo_", i, ".csv"))
+    colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS")
+    df <- df %>% melt(id.vars = c("sample_id")) %>% filter(variable == j)
+    df[, "label"] <- 0
+    df[metadata[df[, "sample_id"], "disease"] == j, "label"] <- 1
+    roc_result <- roc(df$label, df$value)
+    DeepPhylo <- c(DeepPhylo, auc(roc_result))
+  }
 }
 ### Phylo_spec
 Phylo_Spec <- c()
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
-for (i in c(1:5)){
-  df <- read.csv(paste0("../data/Multi_classification/output/predictions_", i, ".csv"))
-  colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS")
-  df <- df %>% melt(id.vars = c("sample_id")) %>% filter(variable == j)
-  df[, "label"] <- 0
-  df[metadata[df[, "sample_id"], "disease"] == j, "label"] <- 1
-  roc_result <- roc(df$label, df$value)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
+  for (i in c(1:5)){
+    df <- read.csv(paste0("../data/Multi_classification/output/predictions_", i, ".csv"))
+    colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS")
+    df <- df %>% melt(id.vars = c("sample_id")) %>% filter(variable == j)
+    df[, "label"] <- 0
+    df[metadata[df[, "sample_id"], "disease"] == j, "label"] <- 1
+    roc_result <- roc(df$label, df$value)
+    Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
+  }
 }
 ### GCN
 GCN <- c()
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
-for (i in c(1:5)){
-  df <- read.csv(paste0("../data/Multi_classification/results/predictions_", i, ".csv"))
-  colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS", "label")
-  df <- df %>% melt(id.vars = c("sample_id", "label")) %>% filter(variable == j)
-  df[, "label"] <- 0
-  df[metadata[df[, "sample_id"], "disease"] == j, "label"] <- 1
-  roc_result <- roc(df$label, df$value)
-  GCN <- c(GCN, auc(roc_result))
-}}
+  for (i in c(1:5)){
+    df <- read.csv(paste0("../data/Multi_classification/results/predictions_", i, ".csv"))
+    colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS", "label")
+    df <- df %>% melt(id.vars = c("sample_id", "label")) %>% filter(variable == j)
+    df[, "label"] <- 0
+    df[metadata[df[, "sample_id"], "disease"] == j, "label"] <- 1
+    roc_result <- roc(df$label, df$value)
+    GCN <- c(GCN, auc(roc_result))
+  }
+}
 
-plot_df <- data.frame(fold = fold, RF = RF, DeepPhylo = DeepPhylo, 
+plot_df <- data.frame(fold = rep(1:5, times = 5), RF = RF, DeepPhylo = DeepPhylo, 
                       Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
 plot_df <- plot_df %>% melt(id.vars = "fold")
 plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
-plot_df <- plot_df %>% group_by(fold, variable) %>% summarise(mean_value = mean(value))
+plot_df <- plot_df %>% group_by(fold, variable) %>% summarise(mean_value = mean(value), .groups = 'drop')
+
 p8 <- ggplot(plot_df, aes(x = variable, y = mean_value)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) + 
-  geom_point(size = 3, alpha = 0.7) + 
+  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
+  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
+  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
   stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.6) +
+               width = 0.15, color = "darkred", size = 0.8) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
   stat_compare_means(comparisons = my_comparisons, 
                      method = "t.test", 
                      paired = TRUE,  
@@ -602,9 +602,14 @@ p <- plot_grid(p1, p2, p3, p4, p5, p6, p7, p8, align="hv", labels = c("a", "b", 
 ggsave(p, filename = "Benchmark_auc.png",width = 12, height = 7)
 ggsave(p, filename = "Benchmark_auc.pdf",width = 12, height = 7)
 
-### Leave one study out CRC 16S
-metadata <- read.csv("../data/CRC_16S/metadata.tsv", sep = "\t", row.names = 1)
+p <- plot_grid(p1, p2, p3, p4, p5, p6, p7, p8, align="hv", labels = c("a", "b", "c", "d", "e", "f", "g", "h"),
+               nrow = 2, ncol=4, plot=FALSE)
+ggsave(p, filename = "Benchmark_auc.png",width = 12, height = 7)
+ggsave(p, filename = "Benchmark_auc.pdf",width = 12, height = 7)
 
+### Leave one study out CRC 16S
+metadata <- read.csv("../data/CRC_16S/metadata.tsv", 
+                     sep = "\t", row.names = 1)
 ### RF
 df <- read.csv("../data/CRC_16S/results/RF_results_loso.csv")
 df[, "label"] <- metadata[df[, 1], "group"]
@@ -660,6 +665,5 @@ p <- ggplot(plot_df, aes(x = variable, y = value, color=study)) +
   theme(axis.text = element_text(size = 12),
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
 ggsave(p, filename = "Leave_one_study_auc.pdf",width = 4.5, height = 3.5, useDingbats=FALSE)
-ggsave(p, filename = "Leave_one_study_auc.png",width = 4.5, height = 3.5, useDingbats=FALSE)
 
 
