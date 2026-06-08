@@ -7,7 +7,9 @@ library(qiime2R)
 library(vegan)
 library(ggpubr) 
 library(Hmisc)
+library(correctR)
 library(patchwork)
+
 setwd("/home/dongbiao/GCN/results")
 fold <- c("fold_1", "fold_2", "fold_3", "fold_4", "fold_5")
 ## synthetic data
@@ -103,426 +105,376 @@ p <- ggplot(plot_df, aes(x = variable, y = value)) +
   theme(axis.text = element_text(size = 12))
 p <- plot_grid(combined, p, align="hv", labels = c("a", "b"),
                nrow = 2, ncol=1, plot=FALSE, axis="lb")
-ggsave(p, filename = "synthetic_results.pdf",width = 6, height = 7, useDingbats=FALSE)
+ggsave(p, filename = "synthetic_results.pdf", width = 6, height = 7, useDingbats=FALSE, dpi = 600)
+ggsave(p, filename = "synthetic_results.png", width = 6, height = 7, dpi = 600)
 
+### benchmark
+my_comparisons <- list(c("PhyloGCNE", "Phylo_Spec"),
+                       c("PhyloGCNE", "DeepPhylo"),
+                       c("PhyloGCNE", "RF"))
 
-## IBD 16S
-my_comparisons <- list( c("PhyloGCNE", "Phylo_Spec"), 
-                        c("PhyloGCNE", "DeepPhylo"), 
-                        c("PhyloGCNE", "RF"))
-metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_16S_IBD//metadata.tsv", 
-                     sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/IBD_16S/results/RF_results.csv")
-df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
-  temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
+# ── helpers ──────────────────────────────────────────────────────────────────
+p2sig <- function(p) {
+  if (p < 0.001) "***" else if (p < 0.01) "**" else if (p < 0.05) "*" else "ns"
 }
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+
+kfold_signif <- function(scores_list, k = 5, p_adjust = "BH") {
+  raw_p <- numeric(length(my_comparisons))
+  for (i in seq_along(my_comparisons)) {
+    comp <- my_comparisons[[i]]
+    x    <- scores_list[[comp[1]]]
+    y    <- scores_list[[comp[2]]]
+    
+    if (setequal(comp, c("PhyloGCNE", "Phylo_Spec"))) {
+      x <- x[1:k]
+      y <- y[1:k]
+    }
+    n <- length(x)
+    res      <- kfold_ttest(x = x, y = y, n = n, k = k, tailed = "two")
+    raw_p[i] <- as.numeric(res$p.value)
+  }
+  adj_p <- p.adjust(raw_p, method = p_adjust)
+  sapply(adj_p, p2sig)
+}
+
+
+make_plot <- function(plot_df, scores_list, title_str) {
+  labels <- kfold_signif(scores_list,)
+  ggplot(plot_df, aes(x = variable, y = value)) +
+    geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) +
+    # geom_line(aes(group = fold), color = "gray50", alpha = 0.3) +
+    geom_point(size = 3, alpha = 0.3, color = "gray40") +
+    stat_summary(fun.data = mean_cl_normal, geom = "errorbar",
+                 width = 0.15, color = "darkred", size = 0.8) +
+    stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
+    geom_signif(comparisons = my_comparisons,
+                annotations = labels,
+                step_increase = 0.12,
+                tip_length   = 0.02,
+                vjust = 0.5) +
+    labs(x = "", y = "AUC", title = title_str) +
+    theme_bw() +
+    theme(axis.text   = element_text(size = 12),
+          axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+}
+
+# ── IBD 16S ──────────────────────────────────────────────────────────────────
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_16S_IBD/metadata.tsv",
+                     sep = "\t", row.names = 1)
+
+df_1 <- read.csv("../data/IBD_16S/results/RF_results.csv")
+df_2 <- read.csv("../data/IBD_16S/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                               "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
+df[, "label"] <- metadata[df[, 1], "group"]
+RF <- sapply(unique(df$fold), function(i) {
+  temp <- df %>% filter(fold == i)
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/IBD_16S/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(c(1:5), function(i) {
   df <- read.csv(paste0("../data/IBD_16S/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/IBD_16S/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p1 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE, 
-                     vjust = 1.5,
-                     p.adjust.method = "BH",
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "IBD_16S") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-## CRC 16S
-metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_16S_CRC/metadata.tsv", 
+p1 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "IBD_16S")
+
+# ── CRC 16S ──────────────────────────────────────────────────────────────────
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_16S_CRC/metadata.tsv",
                      sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/CRC_16S/results/RF_results.csv")
+
+df_1 <- read.csv("../data/CRC_16S/results/RF_results.csv")
+df_2 <- read.csv("../data/CRC_16S/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
+RF <- sapply(unique(df$fold), function(i) {
   temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
-}
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/CRC_16S/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(c(1:5), function(i) {
   df <- read.csv(paste0("../data/CRC_16S/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/CRC_16S/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p2 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     vjust = 1.5,
-                     p.adjust.method = "BH",
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "CRC_16S") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-### Dietary fiber 16S
-metadata <- read.csv("/home/dongbiao/GCN/data/dietary_fiber/metadata.tsv", sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/dietary_fiber/results/RF_results.csv")
+p2 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "CRC_16S")
+
+# ── Dietary Fiber 16S ────────────────────────────────────────────────────────
+metadata <- read.csv("/home/dongbiao/GCN/data/dietary_fiber/metadata.tsv",
+                     sep = "\t", row.names = 1)
+
+df_1 <- read.csv("../data/dietary_fiber/results/RF_results.csv")
+df_2 <- read.csv("../data/dietary_fiber/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
+RF <- sapply(unique(df$fold), function(i) {
   temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
-}
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/dietary_fiber/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(1:5, function(i) {
   df <- read.csv(paste0("../data/dietary_fiber/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/dietary_fiber/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p3 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     vjust = 1.5,
-                     p.adjust.method = "BH",
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "Fiber_16S") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-## OSCC 16S
-metadata <- read.csv("../data/OSCC_16S/metadata.tsv", 
+p3 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "Fiber_16S")
+
+# ── OSCC 16S ─────────────────────────────────────────────────────────────────
+metadata <- read.csv("../data/OSCC_16S/metadata.tsv",
                      sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/OSCC_16S/results/RF_results.csv")
+
+df_1 <- read.csv("../data/OSCC_16S/results/RF_results.csv")
+df_2 <- read.csv("../data/OSCC_16S/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
+RF <- sapply(unique(df$fold), function(i) {
   temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
-}
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/OSCC_16S/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(1:5, function(i) {
   df <- read.csv(paste0("../data/OSCC_16S/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/OSCC_16S/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p4 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     p.adjust.method = "BH",
-                     vjust = 1.5,
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "OSCC_16S") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-## Gastritis 16S (GC_16S)
-metadata <- read.csv("../data/Gastritis_16S/metadata.tsv", 
+p4 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "OSCC_16S")
+
+
+# ── Gastritis 16S ────────────────────────────────────────────────────────────
+metadata <- read.csv("../data/Gastritis_16S/metadata.tsv",
                      sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/Gastritis_16S/results/RF_results.csv")
+
+df_1 <- read.csv("../data/Gastritis_16S/results/RF_results.csv")
+df_2 <- read.csv("../data/Gastritis_16S/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
+RF <- sapply(unique(df$fold), function(i) {
   temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
-}
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/Gastritis_16S/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(1:5, function(i) {
   df <- read.csv(paste0("../data/Gastritis_16S/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/Gastritis_16S/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p5 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     vjust = 1.5,
-                     p.adjust.method = "BH",
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "GC_16S") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-### CRC WGS
-metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_WGS_CRC/metadata.tsv", 
+p5 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "GC_16S")
+
+# ── CRC WGS ──────────────────────────────────────────────────────────────────
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_WGS_CRC/metadata.tsv",
                      sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/CRC_WGS/results/RF_results.csv")
+
+df_1 <- read.csv("../data/CRC_WGS/results/RF_results.csv")
+df_2 <- read.csv("../data/CRC_WGS/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
+RF <- sapply(unique(df$fold), function(i) {
   temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
-}
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/CRC_WGS/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(1:5, function(i) {
   df <- read.csv(paste0("../data/CRC_WGS/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/CRC_WGS/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p6 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     vjust = 1.5,
-                     p.adjust.method = "BH",
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "CRC_WGS") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-## T2D WGS
-metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_WGS_T2D/metadata.tsv", 
+p6 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "CRC_WGS")
+
+# ── T2D WGS ──────────────────────────────────────────────────────────────────
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_WGS_T2D/metadata.tsv",
                      sep = "\t", row.names = 1)
-### RF
-df <- read.csv("../data/T2D_WGS/results/RF_results.csv")
+
+df_1 <- read.csv("../data/T2D_WGS/results/RF_results.csv")
+df_2 <- read.csv("../data/T2D_WGS/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 df[, "label"] <- metadata[df[, 1], "group"]
-RF <- c()
-for (i in unique(df$fold)){
+RF <- sapply(unique(df$fold), function(i) {
   temp <- df %>% filter(fold == i)
-  roc_result <- roc(temp$label, temp$pred_prob)
-  RF <- c(RF, auc(roc_result))
-}
-### DeepPhylo
-DeepPhylo <- c()
-for (i in c(1:5)){
+  auc(roc(temp$label, temp$pred_prob))
+})
+
+DeepPhylo <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/T2D_WGS/results/predictions_deepphylo_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_1)
-  DeepPhylo <- c(DeepPhylo, auc(roc_result))
-}
-### Phylo_spec
-Phylo_Spec <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_1))
+})
+
+Phylo_Spec <- sapply(1:5, function(i) {
   df <- read.csv(paste0("../data/T2D_WGS/output/predictions_", i, ".csv"))
   df[, "label"] <- metadata[df[, 1], "group"]
-  roc_result <- roc(df$label, df$Prob_Class_1)
-  Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
-}
-### GCN
-GCN <- c()
-for (i in c(1:5)){
+  auc(roc(df$label, df$Prob_Class_1))
+})
+
+GCN <- sapply(sub("^fold_", "", unique(names(RF))), function(i) {
   df <- read.csv(paste0("../data/T2D_WGS/results/predictions_", i, ".csv"))
-  roc_result <- roc(df$True_Label, df$Prob_Class_1)
-  GCN <- c(GCN, auc(roc_result))
-}
-plot_df <- data.frame(fold = 1:5, RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
+  auc(roc(df$True_Label, df$Prob_Class_1))
+})
 
-p7 <- ggplot(plot_df, aes(x = variable, y = value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     p.adjust.method = "BH",
-                     vjust = 1.5,
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "T2D_WGS") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(sub("^fold_", "", names(RF)), 
+                               sub("^fold_", "", names(RF)),
+                               c(1:5), sub("^fold_", "", names(RF))), 
+                      value = c(RF, DeepPhylo, Phylo_Spec, GCN),
+                      variable = c(rep("RF", length(RF)), rep("DeepPhylo", length(DeepPhylo)),
+                                   rep("Phylo_Spec", length(Phylo_Spec)), rep("PhyloGCNE", length(GCN)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-## Multi-classification
-metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_Multi-classification/metadata.tsv", 
+p7 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN, Phylo_Spec = Phylo_Spec,
+                     DeepPhylo = DeepPhylo, RF = RF), title_str = "T2D_WGS")
+
+# ── Multi-classification ──────────────────────────────────────────────────────
+metadata <- read.csv("/home/dongbiao/software/Phylo-Spec/data/Real_Dateset_Multi-classification/metadata.tsv",
                      sep = "\t", row.names = 1)
-metadata_unique <- metadata[!duplicated(metadata$disease), ]
-### RF
-df <- read.csv("../data/Multi_classification/results/RF_results.csv")
+
+classes   <- c("ASD", "CRC", "HC", "IBD", "IBS")
+
+df_1 <- read.csv("../data/Multi_classification/results/RF_results.csv")
+df_2 <- read.csv("../data/Multi_classification/results/RF_results_5r_5f.csv")
+df <- rbind(df_1, df_2) %>% filter(!(fold %in% c("fold_r1_f1", "fold_r1_f2", 
+                                                 "fold_r1_f3", "fold_r1_f4", "fold_r1_f5")))
 colnames(df) <- c("sample_id", "fold", "ASD", "CRC", "HC", "IBD", "IBS")
 df <- df %>% melt(id.vars = c("sample_id", "fold"))
 RF <- c()
+fold_list <- sub("^fold_", "", unique(df$fold))
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
   for (i in unique(df$fold)){
     temp <- df %>% filter(fold == i) %>% filter(variable == j)
@@ -533,10 +485,9 @@ for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
   }
 }
 
-### DeepPhylo
 DeepPhylo <- c()
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
-  for (i in c(1:5)){
+  for (i in fold_list){
     df <- read.csv(paste0("../data/Multi_classification/results/predictions_deepphylo_", i, ".csv"))
     colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS")
     df <- df %>% melt(id.vars = c("sample_id")) %>% filter(variable == j)
@@ -546,7 +497,7 @@ for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
     DeepPhylo <- c(DeepPhylo, auc(roc_result))
   }
 }
-### Phylo_spec
+
 Phylo_Spec <- c()
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
   for (i in c(1:5)){
@@ -559,10 +510,10 @@ for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
     Phylo_Spec <- c(Phylo_Spec, auc(roc_result))
   }
 }
-### GCN
+
 GCN <- c()
 for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
-  for (i in c(1:5)){
+  for (i in fold_list){
     df <- read.csv(paste0("../data/Multi_classification/results/predictions_", i, ".csv"))
     colnames(df) <- c("sample_id", "ASD", "CRC", "HC", "IBD", "IBS", "label")
     df <- df %>% melt(id.vars = c("sample_id", "label")) %>% filter(variable == j)
@@ -573,39 +524,30 @@ for (j in c("ASD", "CRC", "HC", "IBD", "IBS")){
   }
 }
 
-plot_df <- data.frame(fold = rep(1:5, times = 5), RF = RF, DeepPhylo = DeepPhylo, 
-                      Phylo_Spec = Phylo_Spec, PhyloGCNE = GCN)
-plot_df <- plot_df %>% melt(id.vars = "fold")
-plot_df$variable <- factor(plot_df$variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF"))
-plot_df <- plot_df %>% group_by(fold, variable) %>% summarise(mean_value = mean(value), .groups = 'drop')
+# average across classes per fold → 5 values per model
+RF_fold        <- tapply(RF, rep(1:25, times = length(classes)), mean)
+DeepPhylo_fold <- tapply(DeepPhylo, rep(1:25, times = length(classes)), mean)
+Phylo_Spec_fold <- tapply(Phylo_Spec, rep(1:5, times = length(classes)), mean)
+GCN_fold       <- tapply(GCN, rep(1:25, times = length(classes)), mean)
 
-p8 <- ggplot(plot_df, aes(x = variable, y = mean_value)) +
-  geom_boxplot(width = 0.4, alpha = 0.3, color = "gray50", outlier.shape = NA) + 
-  geom_line(aes(group=fold), color = "gray50", alpha = 0.3) +
-  geom_point(size = 3, alpha = 0.3, color = "gray40") + 
-  stat_summary(fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.15, color = "darkred", size = 0.8) +
-  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "darkred") +
-  stat_compare_means(comparisons = my_comparisons, 
-                     method = "t.test", 
-                     paired = TRUE,  
-                     vjust = 1.5,
-                     p.adjust.method = "BH",
-                     label = "p.signif") +
-  labs(x = "", y = "AUC", title = "Multiclass") +
-  theme_bw() +
-  theme(axis.text = element_text(size = 12),
-        axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
+plot_df <- data.frame(fold = c(fold_list, fold_list, c(1:5), fold_list), 
+                      value = c(RF_fold, DeepPhylo_fold, Phylo_Spec_fold, GCN_fold),
+                      variable = c(rep("RF", length(RF_fold)), rep("DeepPhylo", length(DeepPhylo_fold)),
+                                   rep("Phylo_Spec", length(Phylo_Spec_fold)), rep("PhyloGCNE", length(GCN_fold)))) %>%
+  mutate(variable = factor(variable, levels = c("PhyloGCNE", "Phylo_Spec", "DeepPhylo", "RF")))
 
-p <- plot_grid(p1, p2, p3, p4, p5, p6, p7, p8, align="hv", labels = c("a", "b", "c", "d", "e", "f", "g", "h"),
-               nrow = 2, ncol=4, plot=FALSE)
-ggsave(p, filename = "Benchmark_auc.png",width = 12, height = 7)
-ggsave(p, filename = "Benchmark_auc.pdf",width = 12, height = 7)
+p8 <- make_plot(plot_df,
+                list(PhyloGCNE = GCN_fold, Phylo_Spec = Phylo_Spec_fold,
+                     DeepPhylo = DeepPhylo_fold, RF = RF_fold), title_str = "Multiclass")
 
-p <- plot_grid(p1, p2, p3, p4, p5, p6, p7, p8, align="hv", labels = c("a", "b", "c", "d", "e", "f", "g", "h"),
-               nrow = 2, ncol=4, plot=FALSE)
-ggsave(p, filename = "Benchmark_auc.png",width = 12, height = 7)
-ggsave(p, filename = "Benchmark_auc.pdf",width = 12, height = 7)
+# ── combine & save ────────────────────────────────────────────────────────────
+p <- plot_grid(p1, p2, p3, p4, p5, p6, p7, p8,
+               align = "hv",
+               labels = c("a","b","c","d","e","f","g","h"),
+               nrow = 2, ncol = 4)
+
+ggsave(p, filename = "Benchmark_auc.png", width = 12, height = 7, dpi = 600)
+ggsave(p, filename = "Benchmark_auc.pdf", width = 12, height = 7, dpi = 600)
 
 ### Leave one study out CRC 16S
 metadata <- read.csv("../data/CRC_16S/metadata.tsv", 
@@ -664,6 +606,6 @@ p <- ggplot(plot_df, aes(x = variable, y = value, color=study)) +
   theme_bw() +
   theme(axis.text = element_text(size = 12),
         axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1))
-ggsave(p, filename = "Leave_one_study_auc.pdf",width = 4.5, height = 3.5, useDingbats=FALSE)
-
+ggsave(p, filename = "Leave_one_study_auc.pdf",width = 4.5, height = 3.5, useDingbats=FALSE, dpi=600)
+ggsave(p, filename = "Leave_one_study_auc.png",width = 4.5, height = 3.5, dpi=600)
 
