@@ -27,7 +27,8 @@ PhyloGCNE/
 │   ├── plot_ablation.R        # Ablation study visualization
 │   ├── plot_biomarker.R       # Biomarker importance plots
 │   ├── plot_biomarker_tax.R   # Taxonomy-level biomarker plots
-│   └── network_analysis.R     # Network analysis
+│   ├── network_analysis.R     # Network analysis
+│   └── tree_distance_normalize.py  # Phylogenetic tree branch length normalization
 ├── data/                       # Dataset directories
 │   ├── CRC_16S/               # Colorectal Cancer 16S data
 │   ├── CRC_WGS/               # Colorectal Cancer WGS data
@@ -150,7 +151,25 @@ python GCN/GCN_model.py \
     --weight_decay 0.00001
 ```
 
-### 2. Run Ablation Studies
+### 2. Normalize Phylogenetic Tree Branch Lengths
+
+Before running the model, phylogenetic tree branch lengths should be normalized so that the longest root-to-tip distance equals 1.0. This ensures consistent edge weight scaling across datasets when computing the Gaussian kernel.
+
+```bash
+python script/tree_distance_normalize.py
+```
+
+Edit the `input_path` and `output_path` variables at the bottom of the script to point to your input `.nwk` file and desired output path:
+
+```python
+input_path = "data/CRC_16S/phylogeny.nwk"
+output_path = "data/CRC_16S/phylogeny_normalized.nwk"
+normalize_tree_for_gnn(input_path, output_path)
+```
+
+The script reads a Newick-format tree, divides all branch lengths by the maximum root-to-tip distance, and writes the normalized tree to the output path. Tree topology is preserved.
+
+### 4. Run Ablation Studies
 
 ```bash
 cd data/CRC_16S
@@ -159,7 +178,7 @@ bash run_GCN_ablation.sh
 
 Ablation variants use modified tree files to assess the contribution of phylogenetic topology and branch lengths.
 
-### 3. Run Baseline Methods
+### 5. Run Baseline Methods
 
 **DeepPhylo**:
 ```bash
@@ -176,7 +195,7 @@ bash run_phylospec.sh  # requires PhyloSpec installation
 jupyter notebook script/RF.ipynb
 ```
 
-### 4. Visualization
+### 6. Visualization
 
 ```bash
 # AUC comparison plots
